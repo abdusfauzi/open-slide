@@ -16,6 +16,12 @@ import { IconTooltip } from '@/components/icon-tooltip';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TooltipTrigger } from '@/components/ui/tooltip';
+import {
+  hasImageResizeOverride,
+  type ImageResizeTarget,
+  imageResizeElement,
+  imageResizeKey,
+} from '@/lib/image-resize-overrides';
 import { findSlideSource } from '@/lib/inspector/fiber';
 import {
   appendTextEdit,
@@ -87,6 +93,22 @@ type RevealTarget = {
 // remounts the outgoing one, so anything found there goes stale.
 const PAGE_LAYER_ATTR = 'data-osd-current-page';
 
+function findImageResizeAnchor(target: ImageResizeTarget): HTMLElement | null {
+  const layer = document.querySelector(
+    `[data-inspector-root] [${PAGE_LAYER_ATTR}="${target.page}"]`,
+  );
+  return layer && imageResizeElement(layer, target);
+}
+
+function captureImageResizeTarget(
+  anchor: HTMLElement,
+  page: number,
+): ImageResizeTarget | undefined {
+  const layer = anchor.closest(`[${PAGE_LAYER_ATTR}="${page}"]`);
+  const path = layer && elementPath(layer, anchor);
+  return path?.length ? { page, path, tag: anchor.localName } : undefined;
+}
+
 function captureRevealTarget(target: SelectedTarget): RevealTarget {
   const layer = target.anchor.closest(`[${PAGE_LAYER_ATTR}]`);
   return {
@@ -141,6 +163,7 @@ type Bucket = {
   line: number;
   column: number;
   styleOps: Map<string, Sequenced<StyleOp>>;
+  imageResize?: ImageResizeTarget;
   // Text edits are scoped per DOM instance: a reused component renders
   // the same JSX `<h2>{title}</h2>` at multiple call sites with the same
   // `data-slide-loc`, but each call site's prop literal is independent.
@@ -653,11 +676,18 @@ export function InspectorProvider({
   // Mutate bucket + DOM without recording history. Shared by `bufferOps`
   // (the public, history-recording entry point) and by `redo` closures.
   const applyOpsRaw = useCallback(
-    (line: number, column: number, anchor: HTMLElement | null, ops: EditOp[]) => {
-      const key = `${line}:${column}`;
+    (
+      line: number,
+      column: number,
+      anchor: HTMLElement | null,
+      ops: EditOp[],
+      imageResize?: ImageResizeTarget,
+    ) => {
+      const key = imageResize ? imageResizeKey(imageResize) : `${line}:${column}`;
       let bucket = pendingRef.current.get(key);
       if (!bucket) {
         bucket = createBucket(line, column);
+        bucket.imageResize = imageResize;
         pendingRef.current.set(key, bucket);
       }
       const style = (anchor?.style ?? {}) as unknown as Record<string, string>;
@@ -754,8 +784,14 @@ export function InspectorProvider({
   type Snap = StyleSnap | TextSnap | AttrSnap;
 
   const snapshotForOps = useCallback(
-    (line: number, column: number, anchor: HTMLElement, ops: EditOp[]): Snap[] => {
-      const key = `${line}:${column}`;
+    (
+      line: number,
+      column: number,
+      anchor: HTMLElement,
+      ops: EditOp[],
+      imageResize?: ImageResizeTarget,
+    ): Snap[] => {
+      const key = imageResize ? imageResizeKey(imageResize) : `${line}:${column}`;
       const bucket = pendingRef.current.get(key);
       const style = anchor.style as unknown as Record<string, string>;
       const snaps: Snap[] = [];
@@ -818,8 +854,14 @@ export function InspectorProvider({
   // Restore the snapshotted values to bucket + DOM. Mirrors the bucket-empty
   // logic of `cancelEdits` so an undo back to the absolute baseline cleans up.
   const restoreSnapshot = useCallback(
-    (line: number, column: number, snaps: Snap[], recreate = false) => {
-      const key = `${line}:${column}`;
+    (
+      line: number,
+      column: number,
+      snaps: Snap[],
+      recreate = false,
+      imageResize?: ImageResizeTarget,
+    ) => {
+      const key = imageResize ? imageResizeKey(imageResize) : `${line}:${column}`;
       let bucket = pendingRef.current.get(key);
       if (!bucket && recreate) {
         bucket = createBucket(line, column);
@@ -828,7 +870,9 @@ export function InspectorProvider({
       if (!bucket) return;
       // Style/attr snaps share the loc-level anchor (first match);
       // text snaps look up their per-instance node below.
-      const sharedAnchor = findAnchor(line, column);
+      const sharedAnchor = imageResize
+        ? findImageResizeAnchor(imageResize)
+        : findAnchor(line, column);
       const sharedStyle = (sharedAnchor?.style ?? {}) as unknown as Record<string, string>;
       for (const snap of snaps) {
         if (snap.kind === 'style') {
@@ -945,14 +989,31 @@ export function InspectorProvider({
   const bufferBatch = useCallback(
     (input: VisualEdit[], coalesceKey?: string) => {
       if (input.length === 0 || committing) return;
-      const edits = input.map((edit) => ({
-        ...edit,
-        ...findSlideSource(edit.anchor, slideId, { hostOnly: true }),
-      }));
+      const edits = input.flatMap((edit) => {
+        const source = findSlideSource(edit.anchor, slideId, { hostOnly: true }) ?? edit;
+        const positionEdit = edit.ops.every(
+          (op) => op.kind === 'set-style' && (op.key === 'translate' || op.key === 'rotate'),
+        );
+        const target =
+          edit.imageResize || positionEdit
+            ? captureImageResizeTarget(source.anchor, pageIndex)
+            : undefined;
+        if (edit.imageResize && !target) return [];
+        const imageResize =
+          target &&
+          (edit.imageResize ||
+            hasImageResizeOverride(source.anchor) ||
+            pendingRef.current.has(imageResizeKey(target)))
+            ? target
+            : undefined;
+        return [{ ...edit, ...source, imageResize }];
+      });
+      if (!edits.length) return;
       const snapshots = edits.map((edit) =>
-        snapshotForOps(edit.line, edit.column, edit.anchor, edit.ops),
+        snapshotForOps(edit.line, edit.column, edit.anchor, edit.ops, edit.imageResize),
       );
-      for (const edit of edits) applyOpsRaw(edit.line, edit.column, edit.anchor, edit.ops);
+      for (const edit of edits)
+        applyOpsRaw(edit.line, edit.column, edit.anchor, edit.ops, edit.imageResize);
       const reveal = edits.map(captureRevealTarget);
       history.record({
         coalesceKey,
@@ -960,13 +1021,21 @@ export function InspectorProvider({
         undo: () => {
           for (let index = edits.length - 1; index >= 0; index--) {
             const edit = edits[index];
-            restoreSnapshot(edit.line, edit.column, snapshots[index]);
+            restoreSnapshot(edit.line, edit.column, snapshots[index], false, edit.imageResize);
           }
           revealTargets(reveal, pageIndex);
         },
         redo: () => {
           for (const edit of edits)
-            applyOpsRaw(edit.line, edit.column, findAnchor(edit.line, edit.column), edit.ops);
+            applyOpsRaw(
+              edit.line,
+              edit.column,
+              edit.imageResize
+                ? findImageResizeAnchor(edit.imageResize)
+                : findAnchor(edit.line, edit.column),
+              edit.ops,
+              edit.imageResize,
+            );
           revealTargets(reveal, pageIndex);
         },
       });
@@ -1080,11 +1149,12 @@ export function InspectorProvider({
         pending.push({
           bucket,
           seq: op.seq,
-          property: `${slideId}\n${line}:${column}\nstyle:${k}`,
+          property: `${slideId}\n${bucket.imageResize ? imageResizeKey(bucket.imageResize) : `${line}:${column}`}\nstyle:${k}`,
           edit: {
             line,
             column,
             ops: [{ kind: 'set-style', key: k, value: op.value, prevText: op.prevText }],
+            imageResize: bucket.imageResize,
           },
           onSuccess: (b) => {
             b.styleOps.delete(k);
@@ -1207,7 +1277,9 @@ export function InspectorProvider({
     }
     const root = document.querySelector<HTMLElement>('[data-inspector-root]');
     for (const b of pendingRef.current.values()) {
-      const sharedEl = root?.querySelector<HTMLElement>(`[data-slide-loc="${b.line}:${b.column}"]`);
+      const sharedEl = b.imageResize
+        ? findImageResizeAnchor(b.imageResize)
+        : root?.querySelector<HTMLElement>(`[data-slide-loc="${b.line}:${b.column}"]`);
       if (sharedEl) {
         const style = sharedEl.style as unknown as Record<string, string>;
         for (const [k, v] of b.origStyle) style[k] = v;
@@ -1299,6 +1371,17 @@ export function InspectorProvider({
       observer?.disconnect();
       const relocations: { key: string; nextKey: string; bucket: Bucket }[] = [];
       for (const [key, bucket] of pendingRef.current) {
+        if (bucket.imageResize) {
+          const anchor = findImageResizeAnchor(bucket.imageResize);
+          if (anchor) {
+            const style = anchor.style as unknown as Record<string, string>;
+            for (const [name, op] of bucket.styleOps) {
+              if (!bucket.origStyle.has(name)) bucket.origStyle.set(name, style[name] ?? '');
+              if (style[name] !== (op.value ?? '')) style[name] = op.value ?? '';
+            }
+          }
+          continue;
+        }
         for (const [instanceId, target] of bucket.textTargets) {
           if (target.pageIndex !== pageIndex) continue;
           const stamped = root.querySelector<HTMLElement>(`[${INSTANCE_ID_ATTR}="${instanceId}"]`);

@@ -117,3 +117,173 @@ export default [Only] satisfies Page[];
     });
   }
 });
+
+test('resizing an image also resizes its dedicated figure and div', async ({ page, request }) => {
+  const slideId = 'resize-wrapped-image';
+  await duplicateSlide(request, 'edit-target', slideId);
+  try {
+    await writeFile(
+      slideSourcePath(slideId),
+      `import type { Page, SlideMeta } from '@open-slide/core';
+export const meta: SlideMeta = { title: 'Wrapped image', createdAt: '2026-01-01T00:00:00.000Z' };
+const Only: Page = () => (
+  <div data-testid="layout" style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div data-testid="image-wrap" style={{ position: 'absolute', left: 500, top: 300, width: 260, height: 160, display: 'grid', placeItems: 'center' }}>
+      <figure style={{ width: 220, height: 120, margin: 0, padding: 10 }}>
+        <img alt="Wrapped image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='100'%3E%3Crect width='200' height='100' fill='red'/%3E%3C/svg%3E" style={{ display: 'block', width: 200, height: 100 }} />
+      </figure>
+    </div>
+    <p>Independent text</p>
+  </div>
+);
+export default [Only] satisfies Page[];
+`,
+    );
+    await openSlide(page, slideId);
+    const canvas = editorCanvas(page);
+    const image = canvas.getByRole('img', { name: 'Wrapped image' });
+    const figure = canvas.locator('figure');
+    const wrapper = canvas.getByTestId('image-wrap');
+    const layout = canvas.getByTestId('layout');
+    await image.click();
+    await page.getByRole('tab', { name: 'Arrange', exact: true }).click();
+    const width = page.getByLabel('Width', { exact: true });
+    const initial = await Promise.all([image, figure, wrapper, layout].map(geometry));
+
+    await width.fill('250');
+    await width.press('Enter');
+    await expect.poll(async () => (await geometry(image)).width).toBeCloseTo(250, 0);
+    await expect
+      .poll(async () => (await geometry(figure)).width)
+      .toBeCloseTo(initial[1].width + 50, 0);
+    await expect
+      .poll(async () => (await geometry(wrapper)).width)
+      .toBeCloseTo(initial[2].width + 50, 0);
+    expect((await geometry(layout)).width).toBeCloseTo(initial[3].width, 0);
+
+    const handle = page.locator('[data-resize-handle="se"]');
+    await handle.click({ trial: true });
+    const bounds = await handle.boundingBox();
+    if (!bounds) throw new Error('Resize handle has no bounding box');
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    const { scale } = await geometry(image);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 40 * scale, { steps: 8 });
+    await page.mouse.up();
+    for (const [index, element] of [image, figure, wrapper].entries()) {
+      await expect
+        .poll(async () => (await geometry(element)).height)
+        .toBeCloseTo(initial[index].height + 40, 0);
+    }
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    for (const [index, element] of [image, figure, wrapper].entries()) {
+      await expect
+        .poll(async () => (await geometry(element)).height)
+        .toBeCloseTo(initial[index].height, 0);
+    }
+    const saved = page.waitForResponse(
+      (response) => response.url().includes('/__edit') && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await openSlide(page, slideId);
+    for (const [index, element] of [image, figure, wrapper].entries()) {
+      await expect
+        .poll(async () => (await geometry(element)).width)
+        .toBeCloseTo(initial[index].width + 50, 0);
+    }
+  } finally {
+    await page.close();
+    await deleteSlide(request, slideId);
+  }
+});
+
+test('shared images resize independently across instances and pages', async ({ page, request }) => {
+  const slideId = 'resize-shared-images';
+  await duplicateSlide(request, 'edit-target', slideId);
+  try {
+    await writeFile(
+      slideSourcePath(slideId),
+      `import type { Page, SlideMeta } from '@open-slide/core';
+export const meta: SlideMeta = { title: 'Shared images', createdAt: '2026-01-01T00:00:00.000Z' };
+function Picture({ name }: { name: string }) {
+  return <figure style={{ width: 220, height: 120, margin: 0 }}>
+    <img alt={name} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='100'%3E%3Crect width='200' height='100' fill='red'/%3E%3C/svg%3E" style={{ display: 'block', width: 200, height: 100 }} />
+  </figure>;
+}
+const First: Page = () => <div style={{ display: 'flex', gap: 100, padding: 100 }}>
+  {['First image', 'Second image'].map((name) => <Picture key={name} name={name} />)}
+</div>;
+const Second: Page = () => <div style={{ padding: 100 }}><Picture name="Other slide image" /></div>;
+export default [First, Second] satisfies Page[];
+`,
+    );
+    await openSlide(page, slideId);
+    const canvas = editorCanvas(page);
+    const first = canvas.getByRole('img', { name: 'First image' });
+    const second = canvas.getByRole('img', { name: 'Second image' });
+    const other = canvas.getByRole('img', { name: 'Other slide image' });
+    const resize = async (image: Locator, value: string) => {
+      await image.click();
+      const arrange = page.getByRole('tab', { name: 'Arrange', exact: true });
+      await arrange.click();
+      const width = page.getByLabel('Width', { exact: true });
+      await width.fill(value);
+      await width.press('Enter');
+    };
+    await resize(first, '250');
+    await expect(first).toHaveCSS('width', '250px');
+    await expect(second).toHaveCSS('width', '200px');
+    await second.click();
+    const handle = page.locator('[data-resize-handle="e"]');
+    await handle.click({ trial: true });
+    const handleBox = await handle.boundingBox();
+    if (!handleBox) throw new Error('Resize handle has no bounding box');
+    const { scale } = await geometry(second);
+    const x = handleBox.x + handleBox.width / 2;
+    const y = handleBox.y + handleBox.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 75 * scale, y, { steps: 8 });
+    await page.mouse.up();
+    await expect(first).toHaveCSS('width', '250px');
+    await expect(second).toHaveCSS('width', '275px');
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(first).toHaveCSS('width', '250px');
+    await expect(second).toHaveCSS('width', '200px');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(second).toHaveCSS('width', '275px');
+
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().includes('/__edit/batch') && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await openSlide(page, slideId);
+    await expect(first).toHaveCSS('width', '250px');
+    await expect(second).toHaveCSS('width', '275px');
+    await expect(first.locator('..')).toHaveCSS('width', '270px');
+    await expect(second.locator('..')).toHaveCSS('width', '295px');
+    await page.keyboard.press('ArrowRight');
+    await expect(other).toHaveCSS('width', '200px');
+    await expect(other.locator('..')).toHaveCSS('width', '220px');
+
+    const reordered = await request.put(`/__slides/${slideId}/reorder`, {
+      data: { order: [1, 0] },
+    });
+    expect(reordered.ok()).toBe(true);
+    await openSlide(page, slideId);
+    await expect(other).toHaveCSS('width', '200px');
+    await page.keyboard.press('ArrowRight');
+    await expect(first).toHaveCSS('width', '250px');
+    await expect(second).toHaveCSS('width', '275px');
+  } finally {
+    await page.close();
+    await deleteSlide(request, slideId);
+  }
+});

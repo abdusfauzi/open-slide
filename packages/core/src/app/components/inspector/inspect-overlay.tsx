@@ -21,17 +21,19 @@ import type { VisualEdit } from '@/lib/inspector/use-visual-editor';
 import {
   type Canvas,
   canTransform,
+  captureImageWrappers,
   captureTransform,
   editableTargets,
   independentTargets,
+  isImageResizeTarget,
   marqueeTargets,
   moveOps,
   previewOps,
   readCanvas,
   readFrame,
+  resizeEdits,
   restoreTransform,
   round,
-  sizeOps,
   styleOp,
   type TransformSnapshot,
 } from '@/lib/inspector/visual-dom';
@@ -45,6 +47,7 @@ type Gesture = {
   targets: SelectedTarget[];
   mode: 'move' | 'marquee' | 'rotate' | ResizeHandle;
   snapshots: TransformSnapshot[];
+  resizeWrappers: TransformSnapshot[];
   canvas: Canvas;
   bounds: Rect | null;
   candidates: Rect[];
@@ -176,7 +179,11 @@ export function InspectOverlay() {
     let pendingMove: PointerEvent | null = null;
     const clearGesture = (restore: boolean) => {
       const gesture = gestureRef.current;
-      if (restore) for (const snapshot of gesture?.snapshots ?? []) restoreTransform(snapshot);
+      if (restore && gesture) {
+        for (const snapshot of [...gesture.resizeWrappers, ...gesture.snapshots]) {
+          restoreTransform(snapshot);
+        }
+      }
       if (gesture) delete gesture.canvas.root.dataset.visualGesture;
       gestureRef.current = null;
       setLocalTargets(null);
@@ -237,9 +244,17 @@ export function InspectOverlay() {
       const mode = handle?.hasAttribute('data-rotate-handle')
         ? 'rotate'
         : (handle?.dataset.resizeHandle as ResizeHandle | undefined);
+      const start = point(event, canvas);
       const chosen = independentTargets(targets);
       const transformable =
-        chosen.length > 0 && chosen.every((target) => canTransform(target, canvas));
+        chosen.length > 0 &&
+        chosen.every((target) =>
+          canTransform(
+            target,
+            canvas,
+            Boolean(mode && mode !== 'rotate' && isImageResizeTarget(target.anchor, canvas)),
+          ),
+        );
       const snapshots = transformable
         ? chosen.map((target) => captureTransform(target, canvas))
         : [];
@@ -257,10 +272,14 @@ export function InspectOverlay() {
       candidates.push({ x: 0, y: 0, width: canvas.width, height: canvas.height });
       gestureRef.current = {
         pointerId: event.pointerId,
-        start: point(event, canvas),
+        start,
         targets: chosen,
         mode: hit ? (mode ?? 'move') : 'marquee',
         snapshots,
+        resizeWrappers:
+          mode && mode !== 'rotate' && snapshots.length === 1
+            ? captureImageWrappers(snapshots[0].target.anchor, canvas, slideId)
+            : [],
         canvas,
         bounds,
         candidates,
@@ -357,15 +376,10 @@ export function InspectOverlay() {
       } else {
         const snapshot = gesture.snapshots[0];
         const frame = resizeRect(snapshot.frame, gesture.mode, delta, event.shiftKey);
-        gesture.edits = [
-          {
-            ...snapshot.target,
-            ops: sizeOps(snapshot, frame, gesture.canvas, {
-              x: gesture.mode.includes('w') ? 1 : gesture.mode.includes('e') ? 0 : 0.5,
-              y: gesture.mode.includes('n') ? 1 : gesture.mode.includes('s') ? 0 : 0.5,
-            }),
-          },
-        ];
+        gesture.edits = resizeEdits(snapshot, gesture.resizeWrappers, frame, gesture.canvas, {
+          x: gesture.mode.includes('w') ? 1 : gesture.mode.includes('e') ? 0 : 0.5,
+          y: gesture.mode.includes('n') ? 1 : gesture.mode.includes('s') ? 0 : 0.5,
+        });
       }
       for (const edit of gesture.edits) previewOps(edit.anchor, edit.ops);
       const guideKeys = new Set(nextGuides.map(guideKey));
@@ -400,12 +414,13 @@ export function InspectOverlay() {
       cancelAnimationFrame(raf);
       raf = 0;
       pendingMove = null;
-      if (gesture.snapshots.some((snapshot) => !snapshot.target.anchor.isConnected)) {
+      const snapshots = [...gesture.resizeWrappers, ...gesture.snapshots];
+      if (snapshots.some((snapshot) => !snapshot.target.anchor.isConnected)) {
         clearGesture(true);
         return;
       }
       update(event);
-      for (const snapshot of gesture.snapshots) restoreTransform(snapshot);
+      for (const snapshot of snapshots) restoreTransform(snapshot);
       if (gesture.moved && gesture.edits.length) bufferBatch(gesture.edits);
       setSelection(gesture.moved ? gesture.targets : gesture.clickSelection);
       clearGesture(false);
@@ -511,7 +526,12 @@ export function InspectOverlay() {
 
   useEffect(() => {
     const reset = () => {
-      for (const snapshot of gestureRef.current?.snapshots ?? []) restoreTransform(snapshot);
+      const gesture = gestureRef.current;
+      if (gesture) {
+        for (const snapshot of [...gesture.resizeWrappers, ...gesture.snapshots]) {
+          restoreTransform(snapshot);
+        }
+      }
       if (gestureRef.current) delete gestureRef.current.canvas.root.dataset.visualGesture;
       gestureRef.current = null;
       document.documentElement.style.removeProperty('cursor');
@@ -541,6 +561,12 @@ export function InspectOverlay() {
     !!canvas && displayed.length > 0 && displayed.every((target) => canTransform(target, canvas));
   const editing = !!inlineEdit;
   const single = displayed.length === 1;
+  const resizable =
+    transformable ||
+    (canvas &&
+      single &&
+      isImageResizeTarget(displayed[0].anchor, canvas) &&
+      canTransform(displayed[0], canvas, true));
   const imageAnchor = selected?.anchor instanceof HTMLImageElement ? selected.anchor : null;
   const toScreen = (rect: Rect) => ({
     left: (canvasFrame?.left ?? 0) + rect.x * scale,
@@ -567,15 +593,19 @@ export function InspectOverlay() {
           className="absolute border border-blue-500"
           style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}
         >
-          {!editing && transformable && single && !committing && (
+          {!editing && resizable && single && !committing && (
             <>
-              <div className="absolute -top-6 left-1/2 h-6 w-px bg-blue-500" />
-              <button
-                type="button"
-                data-rotate-handle
-                aria-label={t.inspector.rotateHandle}
-                className="pointer-events-auto absolute -top-7 left-1/2 size-3 -translate-x-1/2 cursor-crosshair rounded-full border border-blue-500 bg-background shadow-sm focus-visible:outline-2 focus-visible:outline-blue-600"
-              />
+              {transformable && (
+                <>
+                  <div className="absolute -top-6 left-1/2 h-6 w-px bg-blue-500" />
+                  <button
+                    type="button"
+                    data-rotate-handle
+                    aria-label={t.inspector.rotateHandle}
+                    className="pointer-events-auto absolute -top-7 left-1/2 size-3 -translate-x-1/2 cursor-crosshair rounded-full border border-blue-500 bg-background shadow-sm focus-visible:outline-2 focus-visible:outline-blue-600"
+                  />
+                </>
+              )}
               {HANDLES.map(({ handle, x, y, cursor }) => (
                 <button
                   key={handle}

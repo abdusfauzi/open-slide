@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import type { ViteDevServer } from 'vite';
+import { remapImageResizePages } from '../../editing/image-resize.ts';
 import {
   createBlankSlideDir,
   duplicateNotesElementInSource,
@@ -105,7 +106,13 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
               error: 'could not reorder pages — `notes` export has an unexpected shape',
             };
           }
-          return { ok: true, source: withNotes };
+          return {
+            ok: true,
+            source: remapImageResizePages(withNotes, (page) => {
+              const index = order.indexOf(page);
+              return index < 0 ? [] : [index];
+            }),
+          };
         });
         if (!result.ok) return json(res, result.status, { error: result.error });
         return json(res, 200, {
@@ -161,7 +168,14 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
                 : 'could not duplicate page — `notes` export has an unexpected shape',
             };
           }
-          return { ok: true, source: withNotes };
+          return {
+            ok: true,
+            source: remapImageResizePages(withNotes, (page) => {
+              if (page < pageIndex) return [page];
+              if (page === pageIndex) return isDelete ? [] : [page, page + 1];
+              return [page + (isDelete ? -1 : 1)];
+            }),
+          };
         });
         if (!result.ok) return json(res, result.status, { error: result.error });
         return json(res, 200, {

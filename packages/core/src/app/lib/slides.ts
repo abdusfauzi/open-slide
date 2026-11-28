@@ -4,6 +4,7 @@ import {
   loadSlide as load,
   slideThemes as themes,
 } from 'virtual:open-slide/slides';
+import { withImageResizeOverrides } from './image-resize-overrides';
 import type { SlideModule } from './sdk';
 
 export const slideIds: string[] = ids;
@@ -15,7 +16,7 @@ export function slidesByTheme(themeId: string): string[] {
 }
 
 export async function loadSlide(id: string): Promise<SlideModule> {
-  return load(id);
+  return withImageResizeOverrides(await load(id));
 }
 
 export function changedSlideIds(data: unknown): string[] {

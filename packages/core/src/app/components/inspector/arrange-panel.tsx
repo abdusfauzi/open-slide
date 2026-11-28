@@ -23,7 +23,13 @@ import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { canTransform, readCanvas, readFrame, readRotation } from '@/lib/inspector/visual-dom';
+import {
+  canTransform,
+  isImageResizeTarget,
+  readCanvas,
+  readFrame,
+  readRotation,
+} from '@/lib/inspector/visual-dom';
 import { useLocale } from '@/lib/use-locale';
 import { round2 } from '@/lib/utils';
 import { useInspector } from './inspector-provider';
@@ -35,6 +41,7 @@ type Frame = {
   height: number;
   rotation: number;
   editable: boolean;
+  resizable: boolean;
   shared: boolean;
 };
 
@@ -67,6 +74,9 @@ export function ArrangePanel() {
         height: Math.max(...frames.map((frame) => frame.y + frame.height)) - y,
         rotation: anchors.length === 1 ? readRotation(anchors[0]) : 0,
         editable: selection.every((target) => canTransform(target, canvas)),
+        resizable:
+          selection.length === 1 &&
+          canTransform(selection[0], canvas, isImageResizeTarget(selection[0].anchor, canvas)),
         shared: selection.some(
           (target) =>
             canvas.root.querySelectorAll(`[data-slide-loc="${target.line}:${target.column}"]`)
@@ -144,7 +154,7 @@ export function ArrangePanel() {
             label={t.widthLabel}
             value={frame.width}
             min={8}
-            disabled={multiple || blocked}
+            disabled={!frame.resizable || committing}
             onChange={(width) => visual.setFrame({ width })}
           />
           <FrameInput
@@ -152,7 +162,7 @@ export function ArrangePanel() {
             label={t.heightLabel}
             value={frame.height}
             min={8}
-            disabled={multiple || blocked}
+            disabled={!frame.resizable || committing}
             onChange={(height) => visual.setFrame({ height })}
           />
           <FrameInput

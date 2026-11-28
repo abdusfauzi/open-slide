@@ -8,19 +8,21 @@ import type { EditOp } from './use-editor';
 import {
   type Canvas,
   canTransform,
+  captureImageWrappers,
   captureTransform,
   editableTargets,
   independentTargets,
+  isImageResizeTarget,
   moveOps,
   previewOps,
   readCanvas,
   readFrame,
+  resizeEdits,
   restoreTransform,
-  sizeOps,
   styleOp,
 } from './visual-dom';
 
-export type VisualEdit = SelectedTarget & { ops: EditOp[] };
+export type VisualEdit = SelectedTarget & { ops: EditOp[]; imageResize?: boolean };
 export type FramePatch = {
   x?: number;
   y?: number;
@@ -220,8 +222,11 @@ export function useVisualEditor({
         return;
       const canvas = readCanvas();
       const targets = independentTargets(selection);
-      if (!canvas || !targets.length || selection.some((target) => !canTransform(target, canvas)))
-        return;
+      if (!canvas || !targets.length) return;
+      const resizing = patch.width !== undefined || patch.height !== undefined;
+      const scoped =
+        resizing && selection.length === 1 && isImageResizeTarget(selection[0].anchor, canvas);
+      if (selection.some((target) => !canTransform(target, canvas, scoped))) return;
       const snapshots = targets.map((target) => captureTransform(target, canvas));
       const bounds = unionRects(snapshots.map((snapshot) => snapshot.frame));
       if (!bounds) return;
@@ -236,32 +241,42 @@ export function useVisualEditor({
         );
       } else {
         const snapshot = snapshots[0];
-        const ops =
-          patch.width !== undefined || patch.height !== undefined
-            ? sizeOps(
-                snapshot,
-                {
-                  ...snapshot.frame,
-                  x: patch.x ?? snapshot.frame.x,
-                  y: patch.y ?? snapshot.frame.y,
-                  width: Math.max(8, patch.width ?? snapshot.frame.width),
-                  height: Math.max(8, patch.height ?? snapshot.frame.height),
-                },
-                canvas,
-              )
-            : patch.x !== undefined || patch.y !== undefined
-              ? moveOps(
-                  snapshot,
-                  { x: (patch.x ?? bounds.x) - bounds.x, y: (patch.y ?? bounds.y) - bounds.y },
-                  canvas,
-                )
-              : [];
-        if (patch.rotation !== undefined) ops.push(styleOp('rotate', `${patch.rotation}deg`));
+        const edits = resizing
+          ? resizeEdits(
+              snapshot,
+              captureImageWrappers(snapshot.target.anchor, canvas, slideId),
+              {
+                ...snapshot.frame,
+                x: patch.x ?? snapshot.frame.x,
+                y: patch.y ?? snapshot.frame.y,
+                width: Math.max(8, patch.width ?? snapshot.frame.width),
+                height: Math.max(8, patch.height ?? snapshot.frame.height),
+              },
+              canvas,
+            )
+          : [
+              {
+                ...snapshot.target,
+                ops:
+                  patch.x !== undefined || patch.y !== undefined
+                    ? moveOps(
+                        snapshot,
+                        {
+                          x: (patch.x ?? bounds.x) - bounds.x,
+                          y: (patch.y ?? bounds.y) - bounds.y,
+                        },
+                        canvas,
+                      )
+                    : [],
+              },
+            ];
+        if (patch.rotation !== undefined)
+          edits.at(-1)?.ops.push(styleOp('rotate', `${patch.rotation}deg`));
         restoreTransform(snapshot);
-        bufferBatch([{ ...snapshot.target, ops }]);
+        bufferBatch(edits);
       }
     },
-    [selection, move, bufferBatch, committing],
+    [selection, move, bufferBatch, committing, slideId],
   );
 
   const arrange = useCallback(

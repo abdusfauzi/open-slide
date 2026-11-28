@@ -1,3 +1,4 @@
+import type { ImageResizeTarget } from '../app/lib/image-resize-overrides.tsx';
 import { parseSource } from './babel-walk.ts';
 import {
   applySplices,
@@ -6,12 +7,14 @@ import {
   planEdit,
   type Splice,
 } from './edit-ops.ts';
+import { planImageResize } from './image-resize.ts';
 
 export type BatchEdit = {
   line?: number;
   column?: number;
   ops?: EditOp[];
   dependsOn?: number;
+  imageResize?: ImageResizeTarget;
 };
 export type BatchEditResult = { ok: boolean; error?: string };
 
@@ -19,6 +22,7 @@ type TrackedEdit = {
   offset: number | null;
   ops: EditOp[];
   dependsOn?: number;
+  imageResize?: ImageResizeTarget;
   error?: string;
 };
 
@@ -58,6 +62,8 @@ export function applyEditBatch(
       return { offset: null, ops: [], error: 'invalid edit' };
     }
     if (!edit.ops.length) return { offset: null, ops: [], dependsOn: edit.dependsOn };
+    if (edit.imageResize !== undefined)
+      return { offset: null, ops: edit.ops, imageResize: edit.imageResize };
     if (!ast) return { offset: null, ops: edit.ops, error: 'could not parse source' };
     const location = `${edit.line}:${edit.column ?? 0}:`;
     const textOp = edit.ops.find((op) => 'prevText' in op && op.prevText !== undefined);
@@ -95,14 +101,23 @@ export function applyEditBatch(
       results.push({ ok: true });
       continue;
     }
-    if (edit.offset === null) {
+    if (edit.offset === null && edit.imageResize === undefined) {
       results.push({ ok: false, error: 'target was removed by an earlier edit' });
       continue;
     }
-    const before = next.slice(0, edit.offset);
+    const before = next.slice(0, edit.offset ?? 0);
     const line = before.split('\n').length;
-    const column = edit.offset - before.lastIndexOf('\n') - 1;
-    const plan = planEdit(next, line, column, edit.ops, true);
+    const column = (edit.offset ?? 0) - before.lastIndexOf('\n') - 1;
+    const resize =
+      edit.imageResize !== undefined
+        ? planImageResize(next, edit.imageResize, edit.ops)
+        : undefined;
+    const plan =
+      resize === undefined
+        ? planEdit(next, line, column, edit.ops, true)
+        : resize
+          ? { ok: true as const, splices: [resize] }
+          : { ok: false as const, error: 'invalid image resize' };
     if (!plan.ok) {
       results.push({ ok: false, error: plan.error });
       continue;
@@ -117,7 +132,8 @@ export function applyEditBatch(
     const target = edit.offset;
     const splices = [...plan.splices].sort((a, b) => a.from - b.from || a.to - b.to);
     for (const pending of tracked) {
-      if (pending.offset !== null) pending.offset = rebaseOffset(pending.offset, splices, target);
+      if (pending.offset !== null)
+        pending.offset = rebaseOffset(pending.offset, splices, target ?? -1);
     }
     next = result.source;
     results.push({ ok: true });

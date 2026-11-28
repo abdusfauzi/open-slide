@@ -96,7 +96,7 @@ export function marqueeTargets(
     .map(({ target }) => target);
 }
 
-export function canTransform(target: SelectedTarget, canvas: Canvas): boolean {
+export function canTransform(target: SelectedTarget, canvas: Canvas, instance = false): boolean {
   const style = getComputedStyle(target.anchor);
   const rect = target.anchor.getBoundingClientRect();
   return (
@@ -106,7 +106,9 @@ export function canTransform(target: SelectedTarget, canvas: Canvas): boolean {
     rect.width > 0 &&
     rect.height > 0 &&
     (style.display !== 'inline' || target.anchor instanceof HTMLImageElement) &&
-    canvas.root.querySelectorAll(`[data-slide-loc="${target.line}:${target.column}"]`).length === 1
+    (instance ||
+      canvas.root.querySelectorAll(`[data-slide-loc="${target.line}:${target.column}"]`).length ===
+        1)
   );
 }
 
@@ -175,7 +177,101 @@ export function moveOps(snapshot: TransformSnapshot, delta: Point, canvas: Canva
   ];
 }
 
-export function sizeOps(
+function isImageWrapper(element: HTMLElement): boolean {
+  return (
+    (element.localName === 'figure' || element.localName === 'div') &&
+    element.children.length === 1 &&
+    !element.hasAttribute('data-osd-current-page') &&
+    !Array.from(element.childNodes).some(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+    )
+  );
+}
+
+export function isImageResizeTarget(element: HTMLElement, canvas: Canvas): boolean {
+  if (element instanceof HTMLImageElement) return true;
+  if (!isImageWrapper(element)) return false;
+  const frame = readFrame(element, canvas);
+  if (frame.width >= canvas.width - 1 && frame.height >= canvas.height - 1) return false;
+  let child = element.firstElementChild;
+  while (child instanceof HTMLElement && isImageWrapper(child)) child = child.firstElementChild;
+  return child instanceof HTMLImageElement;
+}
+
+export function captureImageWrappers(
+  image: HTMLElement,
+  canvas: Canvas,
+  slideId: string,
+): TransformSnapshot[] {
+  if (!isImageResizeTarget(image, canvas)) return [];
+
+  const wrappers: TransformSnapshot[] = [];
+  for (
+    let parent = image.parentElement;
+    parent && isImageWrapper(parent);
+    parent = parent.parentElement
+  ) {
+    const target = findSlideSource(parent, slideId, { hostOnly: true });
+    if (target?.anchor !== parent || !canTransform(target, canvas, true)) break;
+    const frame = readFrame(parent, canvas);
+    if (frame.width >= canvas.width - 1 && frame.height >= canvas.height - 1) break;
+    wrappers.unshift(captureTransform(target, canvas));
+  }
+  return wrappers;
+}
+
+export function resizeEdits(
+  snapshot: TransformSnapshot,
+  wrappers: TransformSnapshot[],
+  frame: Rect,
+  canvas: Canvas,
+  fixedPoint?: Point,
+): Array<SelectedTarget & { ops: EditOp[]; imageResize?: boolean }> {
+  if (!wrappers.length) {
+    return [
+      {
+        ...snapshot.target,
+        imageResize: isImageResizeTarget(snapshot.target.anchor, canvas),
+        ops: sizeOps(snapshot, frame, canvas, fixedPoint),
+      },
+    ];
+  }
+
+  for (const wrapper of wrappers) restoreTransform(wrapper);
+  restoreTransform(snapshot);
+  const widthDelta = frame.width - snapshot.frame.width;
+  const heightDelta = frame.height - snapshot.frame.height;
+  try {
+    const edits = wrappers.map((wrapper) => {
+      const initial = wrapper.frame;
+      const ops = sizeOps(
+        wrapper,
+        {
+          x: initial.x + frame.x - snapshot.frame.x,
+          y: initial.y + frame.y - snapshot.frame.y,
+          width: Math.max(8, initial.width + widthDelta),
+          height: Math.max(8, initial.height + heightDelta),
+        },
+        canvas,
+        fixedPoint,
+      );
+      previewOps(wrapper.target.anchor, ops);
+      return { ...wrapper.target, imageResize: true, ops };
+    });
+    return [
+      ...edits,
+      {
+        ...snapshot.target,
+        imageResize: true,
+        ops: sizeOps(snapshot, frame, canvas, fixedPoint),
+      },
+    ];
+  } finally {
+    for (const wrapper of wrappers) restoreTransform(wrapper);
+  }
+}
+
+function sizeOps(
   snapshot: TransformSnapshot,
   frame: Rect,
   canvas: Canvas,
