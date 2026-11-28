@@ -59,8 +59,14 @@ function findDesignDecl(ast: AstNode): DesignDeclLocation | null {
   return null;
 }
 
-function literalToValue(node: AstNode): unknown {
+function literalToValue(node: AstNode, constants: ReadonlyMap<string, unknown>): unknown {
   switch (node.type) {
+    case 'Identifier': {
+      const name = node.name as string;
+      if (!constants.has(name))
+        throw new Error(`unsupported design value ${name}: expected a local literal constant`);
+      return constants.get(name);
+    }
     case 'StringLiteral':
       return (node as unknown as { value: string }).value;
     case 'NumericLiteral':
@@ -72,7 +78,7 @@ function literalToValue(node: AstNode): unknown {
     case 'UnaryExpression': {
       const op = (node as unknown as { operator: string }).operator;
       const arg = (node as unknown as { argument: AstNode }).argument;
-      const v = literalToValue(arg);
+      const v = literalToValue(arg, constants);
       if (op === '-' && typeof v === 'number') return -v;
       if (op === '+' && typeof v === 'number') return v;
       throw new Error(`unsupported unary operator ${op}`);
@@ -88,7 +94,7 @@ function literalToValue(node: AstNode): unknown {
       const elements = (node as unknown as { elements: (AstNode | null)[] }).elements;
       return elements.map((el) => {
         if (!el) throw new Error('array has hole');
-        return literalToValue(el);
+        return literalToValue(el, constants);
       });
     }
     case 'ObjectExpression': {
@@ -109,13 +115,48 @@ function literalToValue(node: AstNode): unknown {
         else if (p.key.type === 'StringLiteral' && typeof p.key.value === 'string') {
           key = p.key.value;
         } else throw new Error('unsupported object key');
-        out[key] = literalToValue(p.value);
+        out[key] = literalToValue(p.value, constants);
       }
       return out;
     }
     default:
       throw new Error(`unsupported node type ${node.type}`);
   }
+}
+
+function readDesignConstants(ast: AstNode, before: number): Map<string, unknown> {
+  const constants = new Map<string, unknown>();
+  const body = (ast.program as { body: AstNode[] }).body;
+  for (const statement of body) {
+    if (statement.start > before) break;
+    const declaration =
+      statement.type === 'ExportNamedDeclaration'
+        ? (statement.declaration as AstNode | null)
+        : statement;
+    if (declaration?.type !== 'VariableDeclaration' || declaration.kind !== 'const') continue;
+    for (const { id, init } of declaration.declarations as {
+      id: AstNode;
+      init: AstNode | null;
+    }[]) {
+      if (id.type !== 'Identifier' || !init || init.end > before) continue;
+      if (
+        ![
+          'Identifier',
+          'StringLiteral',
+          'NumericLiteral',
+          'BooleanLiteral',
+          'NullLiteral',
+          'UnaryExpression',
+          'TemplateLiteral',
+        ].includes(init.type)
+      )
+        continue;
+      try {
+        constants.set(id.name as string, literalToValue(init, constants));
+      } catch {}
+    }
+  }
+  return constants;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -189,7 +230,7 @@ export function parseSlideDesign(source: string): ParsedSlideDesign {
   if (!objectNode) return { ok: false, exists: true, error: 'design has unsupported initializer' };
   let value: unknown;
   try {
-    value = literalToValue(objectNode);
+    value = literalToValue(objectNode, readDesignConstants(ast, objectNode.start));
   } catch (err) {
     return { ok: false, exists: true, error: (err as Error).message };
   }

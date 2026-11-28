@@ -50,6 +50,37 @@ describe('parseSlideDesign', () => {
     expect(r.design.radius).toBe(12);
   });
 
+  it('reads local literal font constants and saves changes without rewriting them', () => {
+    const source = `const inter = '"Inter", sans-serif';
+const body = inter;
+export const design = { fonts: { display: inter, body } };`;
+    const parsed = parseSlideDesign(source);
+    if (!parsed.ok) throw new Error('expected a readable design');
+    expect(parsed.design.fonts).toEqual({
+      display: '"Inter", sans-serif',
+      body: '"Inter", sans-serif',
+    });
+
+    const saved = applyDesignWrite(source, { ...parsed.design, radius: 24 });
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.source).toContain(`const inter = '"Inter", sans-serif';`);
+    expect(saved.source).toContain('const body = inter;');
+    expect(parseSlideDesign(saved.source)).toMatchObject({
+      ok: true,
+      design: { radius: 24, fonts: parsed.design.fonts },
+    });
+  });
+
+  it('rejects values that require evaluating code or reading mutable bindings', () => {
+    for (const source of [
+      'const font = loadFont(); const design = { fonts: { display: font } };',
+      'let font = "Inter"; const design = { fonts: { display: font } };',
+      'const design = { fonts: { display: font } }; const font = "Inter";',
+    ]) {
+      expect(parseSlideDesign(source)).toMatchObject({ ok: false, exists: true });
+    }
+  });
+
   it('reports exists:false for a slide with no design const', () => {
     const r = parseSlideDesign(SLIDE_WITHOUT_DESIGN);
     expect(r.ok).toBe(false);
