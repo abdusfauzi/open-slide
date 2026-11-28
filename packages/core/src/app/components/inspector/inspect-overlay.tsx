@@ -8,6 +8,7 @@ import {
   type Point,
   type Rect,
   type ResizeHandle,
+  rectContains,
   resizeRect,
   snapMove,
   unionRects,
@@ -73,7 +74,7 @@ const HANDLES: { handle: ResizeHandle; x: number; y: number; cursor: string }[] 
   { handle: 'w', x: 0, y: 0.5, cursor: 'ew-resize' },
 ];
 
-export function InspectOverlay() {
+export function InspectOverlay({ layersOpen = false }: { layersOpen?: boolean }) {
   const {
     active,
     slideId,
@@ -245,7 +246,17 @@ export function InspectOverlay() {
         ? 'rotate'
         : (handle?.dataset.resizeHandle as ResizeHandle | undefined);
       const start = point(event, canvas);
-      const chosen = independentTargets(targets);
+      const dragSelected =
+        layersOpen &&
+        selected &&
+        selection.length === 1 &&
+        !handle &&
+        !event.shiftKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        canTransform(selected, canvas) &&
+        rectContains(readFrame(selected.anchor, canvas), { ...start, width: 0, height: 0 });
+      const chosen = independentTargets(dragSelected ? selection : targets);
       const transformable =
         chosen.length > 0 &&
         chosen.every((target) =>
@@ -274,7 +285,7 @@ export function InspectOverlay() {
         pointerId: event.pointerId,
         start,
         targets: chosen,
-        mode: hit ? (mode ?? 'move') : 'marquee',
+        mode: hit || dragSelected ? (mode ?? 'move') : 'marquee',
         snapshots,
         resizeWrappers:
           mode && mode !== 'rotate' && snapshots.length === 1
@@ -520,6 +531,7 @@ export function InspectOverlay() {
     committing,
     bufferBatch,
     visual.snapping,
+    layersOpen,
     cancel,
     openCrop,
   ]);

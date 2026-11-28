@@ -4,6 +4,7 @@ import type { SelectedTarget } from '@/components/inspector/inspector-provider';
 import { isTypingTarget } from '@/lib/keys';
 import { useLocale } from '@/lib/use-locale';
 import { type Alignment, alignRects, distributeRects, unionRects } from './geometry';
+import { isFlexOrGridItem, orderedLayerChildren, stackLevel } from './layer-order';
 import type { EditOp } from './use-editor';
 import {
   type Canvas,
@@ -31,18 +32,6 @@ export type FramePatch = {
   rotation?: number;
 };
 export type ArrangeDirection = 'front' | 'back' | 'forward' | 'backward';
-
-function isFlexOrGridItem(node: HTMLElement): boolean {
-  const display = node.parentElement ? getComputedStyle(node.parentElement).display : '';
-  return display.includes('flex') || display.includes('grid');
-}
-
-function stackLevel(node: HTMLElement): number {
-  const style = getComputedStyle(node);
-  return style.position !== 'static' || isFlexOrGridItem(node)
-    ? Number.parseInt(style.zIndex, 10) || 0
-    : 0;
-}
 
 function layerOps(node: HTMLElement, level: number): EditOp[] {
   if (stackLevel(node) === level) return [];
@@ -295,13 +284,8 @@ export function useVisualEditor({
       const edits: VisualEdit[] = [];
       for (const parent of parents) {
         if (!parent) continue;
-        const siblings = Array.from(parent.children).filter(
-          (node): node is HTMLElement => node instanceof HTMLElement,
-        );
-        const ordered = siblings
-          .map((node, index) => ({ node, index, level: stackLevel(node) }))
-          .sort((a, b) => a.level - b.level || a.index - b.index);
-        if (siblings.every((node) => sourceTargets.has(node))) {
+        const ordered = orderedLayerChildren(parent);
+        if (ordered.every(({ node }) => sourceTargets.has(node))) {
           const next = ordered.map(({ node }) => node);
           if (direction === 'front' || direction === 'back') {
             next.sort(
@@ -400,7 +384,8 @@ export function useVisualEditor({
       if (
         target instanceof Element &&
         (target.closest('[role="dialog"], [role="menu"], [role="listbox"]') ||
-          target.closest('[data-inspector-ui]'))
+          (target.closest('[data-inspector-ui]') &&
+            !(event.key.startsWith('Arrow') && target.closest('[data-layer-row]'))))
       )
         return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {

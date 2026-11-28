@@ -44,6 +44,89 @@ test.describe('inspector editing', () => {
     await expect(panel.getByPlaceholder('Element text')).toHaveValue('Editable headline');
   });
 
+  test('layers lists frontmost siblings first and updates after reordering', async ({
+    page,
+    request,
+  }) => {
+    await openEditable(page, request, 'insp-layers');
+    const toggle = page.getByRole('button', { name: 'Layers', exact: true });
+    const format = page.getByRole('button', { name: 'Format', exact: true });
+    const panel = page.locator('[data-layers-panel]');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(format).toHaveAttribute('aria-pressed', 'false');
+    await expect(panel).toBeVisible();
+    await editorCanvas(page).getByText('Editable headline').click();
+
+    const headline = panel.getByRole('button', { name: 'Editable headline', exact: true });
+    const body = panel.getByRole('button', { name: 'Editable body copy', exact: true });
+    const rows = panel.getByRole('button', { name: /^Editable (headline|body copy)$/ });
+    await expect(rows).toHaveText(['Editable body copy', 'Editable headline']);
+    await expect(headline).toHaveAttribute('aria-pressed', 'true');
+
+    await panel.getByRole('button', { name: 'Bring forward', exact: true }).click();
+    await expect(rows).toHaveText(['Editable headline', 'Editable body copy']);
+
+    await body.click();
+    await expect(body).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await expect(rows).toHaveText(['Editable body copy', 'Editable headline']);
+
+    await format.click();
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByPlaceholder('Element text')).toHaveValue('Editable body copy');
+    await expect(
+      page.locator('aside[data-inspector-ui]').getByText('Layers', { exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test('a div selected in Layers moves with focused arrow keys and canvas dragging', async ({
+    page,
+    request,
+  }) => {
+    await openEditable(page, request, 'insp-move-layer');
+    await page.getByRole('button', { name: 'Layers', exact: true }).click();
+    const row = page
+      .locator('[data-layers-panel]')
+      .getByRole('button', { name: 'div', exact: true });
+    await row.click();
+    await expect(row).toBeFocused();
+
+    const headline = editorCanvas(page).getByText('Editable headline', { exact: true });
+    const wrapper = headline.locator('..');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(wrapper).toHaveCSS('translate', '10px');
+
+    const box = await headline.boundingBox();
+    if (!box) throw new Error('Missing headline bounds');
+    await wrapper.evaluate((element) => {
+      const cover = document.createElement('div');
+      cover.style.cssText = 'position:absolute;inset:0;z-index:10';
+      cover.dataset.testid = 'layer-cover';
+      element.after(cover);
+    });
+    expect(
+      await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-testid'),
+        {
+          x: box.x + 40,
+          y: box.y + box.height / 2,
+        },
+      ),
+    ).toBe('layer-cover');
+    await page.mouse.move(box.x + 40, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.keyboard.down('Alt');
+    await page.mouse.move(box.x + 80, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+
+    await expect(wrapper).not.toHaveCSS('translate', '10px');
+    await expect(headline).toHaveCSS('translate', 'none');
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('saving a text edit rewrites the slide source on disk', async ({ page, request }) => {
     await openEditable(page, request, 'insp-save');
     await editorCanvas(page).getByText('Editable headline').click();

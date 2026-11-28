@@ -89,3 +89,13 @@ export function findSlideSource(
 export function jsxOwnerType(el: Element): unknown {
   return getFiber(el)?._debugOwner?.type;
 }
+
+export function jsxComponentRootName(el: HTMLElement, pageComponent: unknown): string | undefined {
+  const owner = getFiber(el)?._debugOwner;
+  const type = owner?.type;
+  if (!owner || type === pageComponent || typeof type !== 'function') return undefined;
+  if (el.parentElement && getFiber(el.parentElement)?._debugOwner === owner) return undefined;
+  const name =
+    'displayName' in type && typeof type.displayName === 'string' ? type.displayName : type.name;
+  return name || undefined;
+}

@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { AGENT_DOCK_W } from '@/components/agent/agent-dock';
 import { InspectorPanel } from '@/components/inspector/inspector-panel';
 import { useInspector } from '@/components/inspector/inspector-provider';
+import { LayersPanel } from '@/components/inspector/layers-panel';
 import type { PageInfo } from '@/components/inspector/page-panel';
 import { useDesignPanelState } from '@/components/style-panel/design-provider';
 import { DesignPanel } from '@/components/style-panel/style-panel';
@@ -10,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { PANEL_TRANSITION_MS, PANEL_W, usePanelMount } from './panel-shell';
 import { ResizeHandle, useStoredWidth } from './resize-handle';
 
-type Mode = 'format' | 'design' | 'agent';
+type Mode = 'format' | 'design' | 'layers' | 'agent';
 
 const AGENT_MIN_W = 300;
 const EDITOR_MAX_W = 480;
@@ -22,12 +23,16 @@ const AGENT_MAX_W = 720;
 export function EditorSidebar({
   designOpen,
   onCloseDesign,
+  layersOpen,
+  onCloseLayers,
   agentOpen = false,
   agent,
   page,
 }: {
   designOpen: boolean;
   onCloseDesign: () => void;
+  layersOpen: boolean;
+  onCloseLayers: () => void;
   agentOpen?: boolean;
   agent?: ReactNode;
   page?: PageInfo;
@@ -56,14 +61,16 @@ export function EditorSidebar({
         ? loaded && draft
           ? 'design'
           : null
-        : active && panelOpen
-          ? 'format'
-          : null;
+        : active && layersOpen
+          ? 'layers'
+          : active && panelOpen
+            ? 'format'
+            : null;
   const [lastMode, setLastMode] = useState<Mode>('format');
   if (mode && mode !== lastMode) setLastMode(mode);
   const shown = mode ?? lastMode;
   const isAgent = shown === 'agent';
-  const [lastEditor, setLastEditor] = useState<'format' | 'design'>('format');
+  const [lastEditor, setLastEditor] = useState<Exclude<Mode, 'agent'>>('format');
   if (!isAgent && shown !== lastEditor) setLastEditor(shown);
   const [agentMounted, setAgentMounted] = useState(false);
   if (isAgent && !agentMounted) setAgentMounted(true);
@@ -120,6 +127,8 @@ export function EditorSidebar({
         >
           {lastEditor === 'design' ? (
             <DesignPanel onClose={onCloseDesign} />
+          ) : lastEditor === 'layers' ? (
+            <LayersPanel onClose={onCloseLayers} pageComponent={page?.component} />
           ) : (
             <InspectorPanel preferredTab={preferredTab} onTabChange={setPreferredTab} page={page} />
           )}

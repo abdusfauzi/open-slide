@@ -259,6 +259,10 @@ export type Locale = {
     distributeLabel: string;
     distributeHorizontal: string;
     distributeVertical: string;
+    closeLayersPanel: string;
+    layersTitle: string;
+    layersOrder: string;
+    layersEmpty: string;
     layerLabel: string;
     bringToFront: string;
     bringForward: string;

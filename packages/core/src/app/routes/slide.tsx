@@ -9,6 +9,7 @@ import {
   FileCode2,
   FileImage,
   FileText,
+  Layers,
   Link2,
   Loader2,
   Maximize,
@@ -161,12 +162,27 @@ export function Slide() {
   const [linkCopied, setLinkCopied] = useState(false);
   const linkCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [designOpen, setDesignOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const toggleDesign = useCallback(() => {
+    setLayersOpen(false);
+    setDesignOpen((open) => !open);
+  }, []);
+  const setLayersVisible = useCallback((open: boolean) => {
+    if (open) {
+      setDesignOpen(false);
+      setDockOpen(false);
+    }
+    setLayersOpen(open);
+  }, []);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const { open: agentOpen, toggle: toggleAgent } = useAgentDock();
   useSessionHandoff(slideId);
   useLayoutEffect(() => {
-    if (agentOpen) setDesignOpen(false);
+    if (agentOpen) {
+      setDesignOpen(false);
+      setLayersOpen(false);
+    }
   }, [agentOpen]);
   useLayoutEffect(() => {
     if (designOpen) setDockOpen(false);
@@ -469,14 +485,14 @@ export function Slide() {
         if (slideId) openPresenterWindow(slideId);
         present('window');
       } else if (import.meta.env.DEV && (e.key === 'd' || e.key === 'D')) {
-        setDesignOpen((v) => !v);
+        toggleDesign();
       } else if (import.meta.env.DEV && (e.key === 'a' || e.key === 'A')) {
         toggleAgent();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [index, goTo, playMode, curtain, slideId, overviewOpen, toggleAgent, present]);
+  }, [index, goTo, playMode, curtain, slideId, overviewOpen, toggleAgent, present, toggleDesign]);
 
   if (error && !slide) {
     return (
@@ -740,8 +756,9 @@ export function Slide() {
       <InspectorProvider
         slideId={slideId}
         pageIndex={index}
-        panelHidden={designOpen || agentOpen}
+        panelHidden={designOpen || agentOpen || layersOpen}
         onPanelOpen={() => {
+          setLayersOpen(false);
           setDesignOpen(false);
           setDockOpen(false);
         }}
@@ -875,7 +892,9 @@ export function Slide() {
                     {narrowToolbar && import.meta.env.DEV && (
                       <EditorMenuItems
                         designOpen={designOpen}
-                        onDesignToggle={() => setDesignOpen((v) => !v)}
+                        onDesignToggle={toggleDesign}
+                        layersOpen={layersOpen}
+                        onLayersChange={setLayersVisible}
                       />
                     )}
                     <DropdownMenuGroup>
@@ -909,9 +928,12 @@ export function Slide() {
               )}
               {import.meta.env.DEV && view === 'slides' && !narrowToolbar && <AgentToggleButton />}
               {view === 'slides' && !narrowToolbar && (
-                <DesignToggleButton active={designOpen} onToggle={() => setDesignOpen((v) => !v)} />
+                <DesignToggleButton active={designOpen} onToggle={toggleDesign} />
               )}
               {view === 'slides' && !narrowToolbar && <InspectPanelButton />}
+              {import.meta.env.DEV && view === 'slides' && !narrowToolbar && (
+                <LayersToggleButton open={layersOpen} onOpenChange={setLayersVisible} />
+              )}
               <span aria-hidden className="mx-0.5 hidden h-5 w-px bg-hairline md:block" />
               {view === 'slides' && (
                 <div className="inline-flex items-stretch">
@@ -1016,7 +1038,7 @@ export function Slide() {
                         disabled={prefersReducedMotion}
                       />
                     </SlideCanvas>
-                    <InspectOverlay />
+                    <InspectOverlay layersOpen={layersOpen} />
                     <InlineEditLayer />
                     <SaveBar />
                     {import.meta.env.DEV && <CommentLayer />}
@@ -1040,6 +1062,8 @@ export function Slide() {
                   <EditorSidebar
                     designOpen={designOpen}
                     onCloseDesign={() => setDesignOpen(false)}
+                    layersOpen={layersOpen}
+                    onCloseLayers={() => setLayersOpen(false)}
                     agentOpen={agentOpen}
                     page={{
                       index,
@@ -1101,7 +1125,7 @@ export function Slide() {
                 onCopyEmbedLink: copyEmbedLink,
                 onCopyEmbedCode: copyEmbedCode,
                 onOverview: () => setOverviewOpen(true),
-                onToggleDesignPanel: () => setDesignOpen((v) => !v),
+                onToggleDesignPanel: toggleDesign,
                 onToggleAgentPanel: toggleAgent,
                 onExportHtml: exportHtml,
                 onExportPdf: exportPdf,
@@ -1158,15 +1182,48 @@ function ResizableRail(props: {
   );
 }
 
+function LayersToggleButton({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const t = useLocale().inspector;
+  const { active, setMode } = useInspector();
+  const pressed = active && open;
+  return (
+    <Button
+      size="sm"
+      variant={pressed ? 'secondary' : 'ghost'}
+      aria-label={t.layersTitle}
+      aria-pressed={pressed}
+      title={t.layersTitle}
+      onClick={() => {
+        setMode('edit');
+        onOpenChange(!pressed);
+      }}
+      data-inspector-ui
+    >
+      <Layers aria-hidden className="size-3.5" />
+      <span className="hidden lg:inline">{t.layersTitle}</span>
+    </Button>
+  );
+}
+
 function EditorMenuItems({
   designOpen,
   onDesignToggle,
+  layersOpen,
+  onLayersChange,
 }: {
   designOpen: boolean;
   onDesignToggle: () => void;
+  layersOpen: boolean;
+  onLayersChange: (open: boolean) => void;
 }) {
   const t = useLocale();
-  const { active, toggle, panelOpen, panelHidden, togglePanel } = useInspector();
+  const { active, setMode, toggle, panelOpen, panelHidden, togglePanel } = useInspector();
   return (
     <>
       <DropdownMenuGroup>
@@ -1192,6 +1249,16 @@ function EditorMenuItems({
           closeOnClick
         >
           {t.inspector.format}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={active && layersOpen}
+          onCheckedChange={(checked) => {
+            setMode('edit');
+            onLayersChange(checked);
+          }}
+          closeOnClick
+        >
+          {t.inspector.layersTitle}
         </DropdownMenuCheckboxItem>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />

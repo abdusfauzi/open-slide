@@ -39,7 +39,7 @@ export function usePanelMount(
 }
 
 type PanelShellProps = {
-  uiAttr: 'inspector' | 'design';
+  uiAttr: 'inspector' | 'design' | 'layers';
   header: React.ReactNode;
   banner?: React.ReactNode;
   footer?: React.ReactNode;
@@ -47,9 +47,13 @@ type PanelShellProps = {
 };
 
 export function PanelShell({ uiAttr, header, banner, footer, children }: PanelShellProps) {
-  const dataAttrs = uiAttr === 'inspector' ? { 'data-inspector-ui': '' } : { 'data-design-ui': '' };
+  const dataAttrs = uiAttr === 'design' ? { 'data-design-ui': '' } : { 'data-inspector-ui': '' };
   return (
-    <aside {...dataAttrs} className="flex h-full w-full min-w-0 bg-sidebar">
+    <aside
+      {...dataAttrs}
+      data-layers-panel={uiAttr === 'layers' ? '' : undefined}
+      className="flex h-full w-full min-w-0 bg-sidebar"
+    >
       <div className="flex h-full w-full min-w-0 flex-col">
         <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3">
           {header}

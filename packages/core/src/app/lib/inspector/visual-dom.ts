@@ -51,10 +51,14 @@ export function readRotation(anchor: HTMLElement): number {
         : n;
 }
 
-export function editableTargets(canvas: Canvas, slideId: string): SelectedTarget[] {
+export function editableTargets(
+  canvas: Canvas,
+  slideId: string,
+  scope: HTMLElement = canvas.root,
+): SelectedTarget[] {
   const anchors = new Set<HTMLElement>();
   const targets: SelectedTarget[] = [];
-  for (const element of canvas.root.querySelectorAll<HTMLElement>('[data-slide-loc]')) {
+  for (const element of scope.querySelectorAll<HTMLElement>('[data-slide-loc]')) {
     const hit = findSlideSource(element, slideId, { hostOnly: true });
     if (!hit || anchors.has(hit.anchor) || hit.anchor.closest('[aria-hidden="true"]')) continue;
     const rect = hit.anchor.getBoundingClientRect();

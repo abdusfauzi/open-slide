@@ -191,9 +191,7 @@ export default [Only] satisfies Page[];
     expect((await saved).ok()).toBe(true);
     await openSlide(page, slideId);
     for (const [index, element] of [image, figure, wrapper].entries()) {
-      await expect
-        .poll(async () => (await geometry(element)).width)
-        .toBeCloseTo(initial[index].width + 50, 0);
+      await expect(element).toHaveCSS('width', `${initial[index].localWidth + 50}px`);
     }
   } finally {
     await page.close();
@@ -234,6 +232,11 @@ export default [First, Second] satisfies Page[];
       await width.fill(value);
       await width.press('Enter');
     };
+    await page.getByRole('button', { name: 'Layers', exact: true }).click();
+    const layers = page.locator('[data-layers-panel]');
+    await expect(layers.getByRole('button', { name: 'Picture', exact: true })).toHaveCount(2);
+    await expect(layers.getByRole('button', { name: 'First image', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Format', exact: true }).click();
     await resize(first, '250');
     await expect(first).toHaveCSS('width', '250px');
     await expect(second).toHaveCSS('width', '200px');
