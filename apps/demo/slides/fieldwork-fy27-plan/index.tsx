@@ -1823,6 +1823,9 @@ The circled number is NRR: 109% against 115%. We are not going to soften it. Pri
   `Priya (VP Product). We read 214 customer calls against the numbers.
 Read Dana's quote. Ruiz Mechanical has 42 techs and two branches, and they went back to spreadsheets.
 Three numbers: accounts with 25+ techs are 38% of ARR and 61% of what we lost. Techs open the app 14 times a day. Payments customers churn at 4.1% against 11.2%.`,
+  `Lena (VP Engineering). The red line is today, January 14.
+Two dependencies matter: the offline sync engine must finish in May before Tech app 4.0 starts, and Branches GA gates the branch reports in July.
+Jordan's mid-market pod hires through the year; that is the yellow bar.`,
   `Maya. Three bets follow straight from those three lessons.
 Branches for multi-location crews, owned by Priya. Payments on every job, owned by Marcus. An offline tech app, owned by Lena.
 Each card has one number it has to move. Let's open the first one.`,
@@ -1833,9 +1836,6 @@ What ships: one board across branches, a shared tech pool, and branch-level repo
 O1, Priya: GA by June 30, 180 large accounts on Branches, NRR to 116%. NRR is lagging, so it reads "not started" until Q3 renewals.
 O2, Marcus: attach 22% to 40%, Tap to Pay by April. Next-day payouts is at risk; that is the processor issue on the risks page.
 O3, Lena: offline by October 15, crash-free to 99.8%.`,
-  `Lena (VP Engineering). The red line is today, January 14.
-Two dependencies matter: the offline sync engine must finish in May before Tech app 4.0 starts, and Branches GA gates the branch reports in July.
-Jordan's mid-market pod hires through the year; that is the yellow bar.`,
   `Hana (VP People). 44 net new roles takes us from 142 to 186. 28 of them land in H1, which is deliberate and also a risk.
 Engineering is 18 of the 44, Sales 9, Success 6, Product and Design 5, Payments and G&A 3 each.
 Two offers out, one hire already signed: our Android lead starts February 1.`,
@@ -1858,10 +1858,10 @@ export default [
   Summary,
   Scorecard,
   Learnings,
+  Roadmap,
   Bets,
   BranchesDeep,
   Okrs,
-  Roadmap,
   Hiring,
   Budget,
   Risks,
