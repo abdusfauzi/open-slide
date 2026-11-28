@@ -10,3 +10,5 @@ packages/core/e2e/.scratch
 playwright-report
 test-results
 apps/desktop/release
+
+/.frg/
