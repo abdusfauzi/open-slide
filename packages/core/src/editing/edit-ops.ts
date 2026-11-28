@@ -822,28 +822,34 @@ function componentDestructuresProp(fn: EnclosingComponent['fn'], propName: strin
   return false;
 }
 
-function collectCallSiteCandidates(ast: t.Node, componentName: string): TextCandidate[] {
+function collectCallSiteCandidates(
+  ast: t.File,
+  componentName: string,
+  visited: ReadonlySet<t.JSXElement>,
+): TextCandidate[] {
   const out: TextCandidate[] = [];
   walkJsx(ast, (n) => {
     if (!t.isJSXElement(n)) return;
     const elName = n.openingElement.name;
     if (t.isJSXIdentifier(elName) && elName.name === componentName) {
-      collectTextCandidates(n, out);
+      out.push(...collectElementTextCandidates(ast, n, visited));
     }
   });
   return out;
 }
 
 function collectPropCallSiteCandidates(
-  ast: t.Node,
+  ast: t.File,
   componentName: string,
   propName: string,
+  visited: ReadonlySet<t.JSXElement>,
 ): TextCandidate[] {
   const out: TextCandidate[] = [];
   walkJsx(ast, (n) => {
     if (!t.isJSXElement(n)) return;
     const elName = n.openingElement.name;
     if (!t.isJSXIdentifier(elName) || elName.name !== componentName) return;
+    if (visited.has(n)) return;
     const attr = findJsxAttr(n.openingElement, propName);
     if (!attr?.value) return; // shorthand-true: not editable text.
     const v = attr.value;
@@ -859,6 +865,18 @@ function collectPropCallSiteCandidates(
           current: String(expr.value),
           splice: (s) => spliceRange(v, formatJsxAttrValue(s)),
         });
+      } else if (t.isIdentifier(expr)) {
+        const enclosing = findEnclosingComponent(ast, n);
+        if (enclosing && componentDestructuresProp(enclosing.fn, expr.name)) {
+          out.push(
+            ...collectPropCallSiteCandidates(
+              ast,
+              enclosing.name,
+              expr.name,
+              new Set([...visited, n]),
+            ),
+          );
+        }
       }
     }
   });
@@ -991,16 +1009,23 @@ function collectArrayMapCandidates(ast: t.Node, element: t.JSXElement): TextCand
   return out;
 }
 
-function collectElementTextCandidates(ast: t.File, element: t.JSXElement): TextCandidate[] {
+function collectElementTextCandidates(
+  ast: t.File,
+  element: t.JSXElement,
+  visited: ReadonlySet<t.JSXElement> = new Set(),
+): TextCandidate[] {
+  if (visited.has(element)) return [];
+
   const candidates: TextCandidate[] = [];
   collectTextCandidates(element, candidates);
   if (candidates.length === 0) {
     const passthrough = propPassthroughName(element);
     const enclosing = passthrough ? findEnclosingComponent(ast, element) : null;
+    const next = new Set([...visited, element]);
     if (passthrough === 'children' && enclosing) {
-      candidates.push(...collectCallSiteCandidates(ast, enclosing.name));
+      candidates.push(...collectCallSiteCandidates(ast, enclosing.name, next));
     } else if (passthrough && enclosing && componentDestructuresProp(enclosing.fn, passthrough)) {
-      candidates.push(...collectPropCallSiteCandidates(ast, enclosing.name, passthrough));
+      candidates.push(...collectPropCallSiteCandidates(ast, enclosing.name, passthrough, next));
     }
   }
   if (candidates.length === 0) {

@@ -308,3 +308,26 @@ export default () => (
     expect(result.source).toBe("<p style={{ color: 'blue' }}>Body</p>");
   });
 });
+
+it('saves successive heading edits through nested children and forwarded props', () => {
+  const source = [
+    'const Heading = ({ children }) => <h1>{children}</h1>;',
+    'const Header = ({ title }) => <Heading>{title}</Heading>;',
+    'const History = ({ period }) => <Header title={period} />;',
+    'export default [',
+    '  () => <History period="1982–1990" />,',
+    '  () => <History period="1990–1999" />,',
+    '  () => <Heading>Thank you.</Heading>,',
+    '];',
+  ].join('\n');
+  const values = ['1982–1990', '1982–91', '1982–1991', '1982–1992', '1982–1993'];
+  const result = applyEditBatch(
+    source,
+    values.slice(1).map((value, index) => ({
+      ...edit(source, '<h1', [{ kind: 'set-text', value, prevText: values[index] }]),
+      dependsOn: index > 0 ? index - 1 : undefined,
+    })),
+  );
+  expect(result.results).toEqual(values.slice(1).map(() => ({ ok: true })));
+  expect(result.source).toBe(source.replace('period="1982–1990"', 'period="1982–1993"'));
+});
