@@ -19,6 +19,8 @@ import pasirPuteh from './assets/pasir-puteh-preschool.webp';
 import setiaPermai from './assets/setia-permai-preschool.webp';
 import shahAlamHome from './assets/shah-alam-home.webp';
 import shahAlamPreschool from './assets/shah-alam-preschool.webp';
+import readingTitle from './assets/Screenshot_20261129_001353_LOE Reading Books - Adventure.jpg';
+import readingMap from './assets/Screenshot_20261129_001417_LOE Reading Books - Adventure.jpg';
 import wanhafaz from './assets/wanhafaz.png';
 
 export const meta: SlideMeta = {
@@ -246,15 +248,19 @@ function Picture({
   alt,
   tint,
   bounds: [left, top, width, height],
+  upscaleRatio,
 }: {
   src: string;
   alt: string;
   tint: string;
   bounds: readonly [left: number, top: number, width: number, height: number];
+  upscaleRatio?: number;
 }) {
   const padding = 20;
+  const maxWidth = width - padding * 2;
+  const maxHeight = height - padding * 2;
   return (
-    <div style={{ ...abs(left, top, width, height), display: 'grid', placeItems: 'center' }}>
+    <div style={{ ...abs(left, top, width, height), display: 'grid', placeItems: 'center', translate: '50px 0px' }}>
       <figure
         style={{
           margin: 0,
@@ -268,9 +274,9 @@ function Picture({
           alt={alt}
           style={{
             display: 'block',
-            maxWidth: width - padding * 2,
-            maxHeight: height - padding * 2,
-            width: 'auto',
+            maxWidth,
+            maxHeight,
+            width: upscaleRatio ? Math.min(maxWidth, maxHeight * upscaleRatio) : 'auto',
             height: 'auto',
             borderRadius: 12,
           }}
@@ -342,10 +348,10 @@ function History({
   return (
     <Canvas>
       <YearTimeline years={years} />
-      <Header eyebrow="LOE · A Journey Through Time" title={period} size={88} top={216} />
+      <Header eyebrow="LOE · A Journey Through Time" title={period} size={82} top={216} />
       <dl
         style={{
-          ...abs(120, 404, 820),
+          ...abs(120, 390, 650),
           margin: 0,
           display: 'flex',
           flexDirection: 'column',
@@ -356,18 +362,24 @@ function History({
             key={year}
             style={{
               display: 'grid',
-              gridTemplateColumns: '186px 1fr',
+              gridTemplateColumns: '148px 1fr',
               gap: 20,
               padding: '19px 0',
               borderTop: `1.5px solid ${rule}`,
             }}
           >
-            <dt style={{ fontSize: 36, fontWeight: 780, letterSpacing: '-0.03em' }}>{year}</dt>
+            <dt style={{ fontSize: 29, fontWeight: 780, letterSpacing: '-0.03em' }}>{year}</dt>
             <dd style={{ margin: 0, fontSize: 30, lineHeight: 1.4, color: body }}>{description}</dd>
           </div>
         ))}
       </dl>
-      <Picture src={src} alt={alt} tint={tint} bounds={[1020, 210, 780, 710]} />
+      <Picture
+        src={src}
+        alt={alt}
+        tint={tint}
+        bounds={[818, 210, 982, 748]}
+        upscaleRatio={src === shahAlamHome ? 4 / 3 : undefined}
+      />
     </Canvas>
   );
 }
@@ -377,7 +389,7 @@ const EarlyYears: Page = () => (
     period="1982 – 1990"
     years={[1982, 1988]}
     milestones={[
-      ['Early 1980s', 'Home-based education for her own children.'],
+      ['Early 1980s', 'Educated her own children at home.'],
       ['1988', 'Educare Joy School opened to other children in Seksyen 4, Shah Alam.'],
     ]}
     src={shahAlamHome}
@@ -392,7 +404,7 @@ const KelantanYears: Page = () => (
     years={[1990, 1998, 1999]}
     milestones={[
       ['1990', 'Returned home to care for her elderly parents and continued home-based education.'],
-      ['1998', 'Pursued an MA in Developmental Psychology.'],
+      ['1998', 'Pursued an MA in developmental psychology.'],
       ['1999', 'Started Educare Joy School in Pasir Puteh, Kelantan.'],
     ]}
     src={kelantanHome}
@@ -428,8 +440,8 @@ const Expansion: Page = () => (
         '2009',
         'LOE expanded to S4, PP, BCH, KK, TRG and SP1, offering childcare, inclusive and inclusive plus programmes.',
       ],
-      ['2020', 'PhD in Educational Psychology.'],
-      ['2027', 'The next chapter of LOE, a care centre for children aged 4–18.'],
+      ['2020', 'PhD in educational psychology.'],
+      ['2027', 'LOE’s next chapter: a care centre for children aged 4 to 18.'],
     ]}
     src={pasirPuteh}
     alt="Exterior of LOE Preschool in Pasir Puteh, Kelantan"
@@ -452,31 +464,21 @@ const Approach: Page = () => (
   <Canvas>
     <YearTimeline years={[2026]} />
     <Header eyebrow="The LOE approach" title="Room to grow" size={88} top={216} />
-    <div style={abs(120, 404, 620)}>
+    <div style={abs(120, 404, 580)}>
       <p
         style={{
           margin: 0,
           fontSize: 31,
           lineHeight: 1.45,
           color: body,
-          minWidth: '0px',
-          minHeight: '0px',
-          maxWidth: 'none',
-          maxHeight: 'none',
-          flexShrink: '0',
-          flexGrow: '0',
-          flexBasis: 'auto',
-          width: '661.13px',
-          height: '189.79px',
-          translate: '0px 0px',
         }}
       >
         <strong style={{ display: 'block', marginBottom: 10, color: 'var(--osd-text)' }}>
-          All LOE centres are on landed premises.
+          All LOE centres have their own grounds.
         </strong>
-        Children need fresh air, sunshine, green environments and grounds to develop naturally.
+        Children need fresh air, sunshine and green spaces where they can play and develop naturally.
       </p>
-      <dl style={{ margin: '48px 0 0', translate: '0px -60px' }}>
+      <dl style={{ margin: '36px 0 0' }}>
         <Programme label="Childcare" tagline="Love the Child in Me" />
         <Programme label="Preschool" tagline="Genuine Care for Little Ones" />
         <Programme label="Inclusive" tagline="Nurturing the Differences" />
@@ -486,7 +488,7 @@ const Approach: Page = () => (
       src={setiaPermai}
       alt="LOE Inclusive Plus at Setia Permai 1"
       tint={green}
-      bounds={[840, 282, 960, 620]}
+      bounds={[752, 222, 1048, 736]}
     />
   </Canvas>
 );
@@ -509,7 +511,7 @@ function Centre({
       <YearTimeline years={[2027]} />
       <div
         style={{
-          ...abs(120, 216, 650, 700),
+          ...abs(120, 216, 600, 736),
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -530,15 +532,15 @@ function Centre({
           {description}
         </p>
       </div>
-      <Picture src={src} alt={alt} tint={tint} bounds={[840, 216, 960, 700]} />
+      <Picture src={src} alt={alt} tint={tint} bounds={[772, 216, 1028, 736]} />
     </Canvas>
   );
 }
 
 const KubangKerian: Page = () => (
   <Centre
-    title="LOE Kubang Kerian"
-    description="Inclusive Preschool"
+    title={'LOE\nKubang Kerian'}
+    description="Inclusive preschool"
     src={kubangKerian}
     alt="Aerial view of the LOE Kubang Kerian Inclusive Preschool"
     tint={green}
@@ -547,8 +549,8 @@ const KubangKerian: Page = () => (
 
 const ElminaEast: Page = () => (
   <Centre
-    title="LOE Elmina East"
-    description="Inclusive Preschool di Shah Alam"
+    title={'LOE\nElmina East'}
+    description="Inclusive preschool in Shah Alam"
     src={elminaEast}
     alt="Aerial view of the LOE Elmina East Inclusive Preschool"
     tint={blue}
@@ -557,12 +559,12 @@ const ElminaEast: Page = () => (
 
 const CareCentre: Page = () => (
   <Centre
-    title="LOE Care Centre"
+    title={'LOE\nCare Centre'}
     description={
       <>
         Seksyen 4, Shah Alam
         <br />
-        For children with special educational needs, aged 4 to 18 years.
+        For children aged 4 to 18 with special educational needs.
       </>
     }
     src={careCentre}
@@ -573,7 +575,7 @@ const CareCentre: Page = () => (
 
 const Apps: Page = () => (
   <Canvas>
-    <Header eyebrow="Little Ones Eduworld" title="Aplikasi LOE" />
+    <Header eyebrow="Little Ones Eduworld" title="LOE apps" />
     <div style={abs(120, 456, 550)}>
       <p
         style={{
@@ -584,14 +586,60 @@ const Apps: Page = () => (
           letterSpacing: '-0.035em',
         }}
       >
-        Aplikasi Hafazan Al-Quran dan Aplikasi Membaca
+        Apps for memorising the Qur’an and learning to read
       </p>
     </div>
+    <figure style={{ ...abs(886, 450, 813, 330), margin: 0 }}>
+      <img
+        src={wanhafaz}
+        alt="WANHAFAZ Q-MAP start screen"
+        style={{ display: 'block', width: '100%', borderRadius: 12 }}
+      />
+      <span
+        style={{
+          ...abs(31, 199, 126, 45),
+          display: 'grid',
+          placeItems: 'center',
+          background: '#fff',
+          color: '#101c28',
+          fontSize: 14,
+          fontWeight: 750,
+          textAlign: 'center',
+        }}
+      >
+        Click here for the player list
+      </span>
+      <span
+        style={{
+          ...abs(345, 249, 110, 37),
+          display: 'grid',
+          placeItems: 'center',
+          background: 'linear-gradient(#ffb109, #ff6a03)',
+          color: '#471e09',
+          fontSize: 34,
+          fontWeight: 800,
+        }}
+      >
+        Start
+      </span>
+    </figure>
+  </Canvas>
+);
+
+const ReadingBooks: Page = () => (
+  <Canvas>
+    <Header eyebrow="Little Ones Eduworld" title="LOE Reading Books – Adventure" size={84} />
     <Picture
-      src={wanhafaz}
-      alt="WANHAFAZ Q-MAP application start screen"
+      src={readingTitle}
+      alt="Reading Books Adventure title screen with a play button"
       tint={blue}
-      bounds={[785, 320, 1015, 590]}
+      bounds={[120, 320, 824, 590]}
+    />
+    <Picture
+      src={readingMap}
+      alt="Adventure map with a red car and signposts for At Home and The Toys"
+      tint={blue}
+      bounds={[976, 320, 824, 590]}
     />
   </Canvas>
 );
@@ -677,10 +725,8 @@ export default [
   ElminaEast,
   CareCentre,
   Apps,
+  ReadingBooks,
   LearningFramework,
   ClosingMessage,
   ThankYou,
 ] satisfies Page[];
-
-export const imageResizeOverrides =
-  '[{"page":9,"path":[0,2],"tag":"div","style":{"minWidth":"0px","minHeight":"0px","maxWidth":"none","maxHeight":"none","flexShrink":"0","flexGrow":"0","flexBasis":"auto","width":"1313.49px","height":"724.12px","translate":"-183.36px -76.56px"}},{"page":9,"path":[0,2,0],"tag":"figure","style":{"minWidth":"0px","minHeight":"0px","maxWidth":"none","maxHeight":"none","flexShrink":"0","flexGrow":"0","flexBasis":"auto","width":"1151.49px","height":"504.12px","translate":"0px 0px"}},{"page":9,"path":[0,2,0,0],"tag":"img","style":{"minWidth":"0px","minHeight":"0px","maxWidth":"none","maxHeight":"none","flexShrink":"0","flexGrow":"0","flexBasis":"auto","width":"1111.49px","height":"464.12px","translate":"0px 0px"}}]';

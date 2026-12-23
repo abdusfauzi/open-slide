@@ -1,0 +1,45 @@
+diff --git a/dist/config-B6HQpTXg.js b/dist/config-B6HQpTXg.js
+index f495ebea4707172029c9ec830d211ca5dfd2aaf8..426deaeb7892c6826846ec80f5e189cf96b50703 100644
+--- a/dist/config-B6HQpTXg.js
++++ b/dist/config-B6HQpTXg.js
+@@ -2509,7 +2509,7 @@ function collectTextCandidates(element, out) {
+ 	const meaningful = meaningfulChildren(element);
+ 	const isSole = meaningful.length === 1;
+ 	for (const child of meaningful) if (t.isJSXText(child)) {
+-		const current = child.value.trim();
++		const current = cleanJsxTextWithOffsets(child.value).text.trim();
+ 		if (!current) continue;
+ 		out.push({
+ 			current,
+@@ -2791,12 +2791,12 @@ function componentDestructuresProp(fn, propName) {
+ 	}
+ 	return false;
+ }
+-function collectCallSiteCandidates(ast, componentName) {
++function collectCallSiteCandidates(ast, componentName, visited) {
+ 	const out = [];
+ 	walkJsx(ast, (n) => {
+ 		if (!t.isJSXElement(n)) return;
+ 		const elName = n.openingElement.name;
+-		if (t.isJSXIdentifier(elName) && elName.name === componentName) collectTextCandidates(n, out);
++		if (t.isJSXIdentifier(elName) && elName.name === componentName) out.push(...collectElementTextCandidates(ast, n, visited));
+ 	});
+ 	return out;
+ }
+@@ -2925,13 +2925,14 @@ function collectArrayMapCandidates(ast, element) {
+ 	}
+ 	return out;
+ }
+-function collectElementTextCandidates(ast, element) {
++function collectElementTextCandidates(ast, element, visited = new Set()) {
++	if (visited.has(element)) return [];
+ 	const candidates = [];
+ 	collectTextCandidates(element, candidates);
+ 	if (candidates.length === 0) {
+ 		const passthrough = propPassthroughName(element);
+ 		const enclosing = passthrough ? findEnclosingComponent(ast, element) : null;
+-		if (passthrough === "children" && enclosing) candidates.push(...collectCallSiteCandidates(ast, enclosing.name));
++		if (passthrough === "children" && enclosing) candidates.push(...collectCallSiteCandidates(ast, enclosing.name, new Set([...visited, element])));
+ 		else if (passthrough && enclosing && componentDestructuresProp(enclosing.fn, passthrough)) candidates.push(...collectPropCallSiteCandidates(ast, enclosing.name, passthrough));
+ 	}
+ 	if (candidates.length === 0) candidates.push(...collectArrayMapCandidates(ast, element));

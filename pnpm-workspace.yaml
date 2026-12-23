@@ -11,3 +11,6 @@ packageExtensions:
   electron-vite:
     peerDependencies:
       electron: "*"
+
+patchedDependencies:
+  '@open-slide/core@2.6.0': patches/@open-slide__core@2.6.0.patch
